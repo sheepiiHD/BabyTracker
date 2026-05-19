@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Baby Console",
+    "slug": "baby-console",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#F7F2EA"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "edgeToEdgeEnabled": false,
+      "predictiveBackGestureEnabled": false,
+      "package": "com.sheepii.babyconsole"
+    },
+    "plugins": [
+      "expo-notifications"
+    ]
+  }
+}

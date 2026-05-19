@@ -1,0 +1,1482 @@
+import { useMemo, useState } from "react";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { ActionButton } from "../components/ActionButton";
+import { Card } from "../components/Card";
+import { Field } from "../components/Field";
+import { Message } from "../components/Message";
+import { formatDuration, formatTime, minutesBetween } from "../lib/date";
+import { analyzeCareTimeline } from "../services/forecast";
+import { colors, radii, shadow } from "../styles/theme";
+import type { Baby, BabyEvent, CareForecastKind, CareTimelineAnalysis, CareTimelineItem, DailySummary, Household, NewBabyEvent, SleepPrediction } from "../types/baby";
+
+type BabyTab = "overview" | "sleep" | "feeding" | "cleaning" | "notes" | "contractions" | "checklist" | "settings";
+
+type DashboardScreenProps = {
+  activeBaby: Baby;
+  activeTab: BabyTab;
+  currentSleep: BabyEvent | null;
+  events: BabyEvent[];
+  household: Household | null;
+  latestDiaper: BabyEvent | null;
+  latestFeed: BabyEvent | null;
+  message: string | null;
+  onDeleteEvent: (eventId: string) => void;
+  onEndSleep: () => void;
+  onLogEvent: (event: Omit<NewBabyEvent, "babyId" | "createdBy">) => void;
+  onRequestNotifications: () => void;
+  onSaveCareStage: (careStage: "prebirth" | "postbirth") => void;
+  onSaveFeedingDefaults: (input: { defaultBottleAmount: number; defaultBottleUnit: "ml" | "oz" }) => void;
+  onSaveHospitalChecklistItem: (itemId: string, isComplete: boolean) => void;
+  onSignOut: () => void;
+  onStartSleep: () => void;
+  sleepPrediction: SleepPrediction | null;
+  summary: DailySummary | null;
+};
+
+type ModalKind = "feed" | "diaper" | "note" | "contraction" | null;
+
+export function DashboardScreen({
+  activeBaby,
+  activeTab,
+  currentSleep,
+  events,
+  household,
+  latestDiaper,
+  latestFeed,
+  message,
+  onDeleteEvent,
+  onEndSleep,
+  onLogEvent,
+  onRequestNotifications,
+  onSaveCareStage,
+  onSaveFeedingDefaults,
+  onSaveHospitalChecklistItem,
+  onSignOut,
+  onStartSleep,
+  sleepPrediction,
+  summary,
+}: DashboardScreenProps) {
+  const [modal, setModal] = useState<ModalKind>(null);
+  const notes = useMemo(() => events.filter((event) => event.type === "note"), [events]);
+  const feeds = useMemo(() => events.filter((event) => event.type === "feed_bottle" || event.type === "feed_breast"), [events]);
+  const diapers = useMemo(() => events.filter((event) => event.type === "diaper"), [events]);
+  const sleeps = useMemo(() => events.filter((event) => event.type === "sleep"), [events]);
+  const contractions = useMemo(() => events.filter((event) => event.type === "contraction"), [events]);
+  const timeline = useMemo(() => analyzeCareTimeline(events), [events]);
+  const defaultBottleAmount = household?.settings?.feeding?.defaultBottleAmount ?? 90;
+  const defaultBottleUnit = household?.settings?.feeding?.defaultBottleUnit ?? "ml";
+  const careStage = household?.settings?.careStage ?? "postbirth";
+
+  return (
+    <>
+      <BabyHeader activeBaby={activeBaby} activeTab={activeTab} currentSleep={currentSleep} latestDiaper={latestDiaper} latestFeed={latestFeed} />
+
+      {activeTab === "overview" ? (
+        <OverviewTab
+          currentSleep={currentSleep}
+          events={events}
+          latestDiaper={latestDiaper}
+          latestFeed={latestFeed}
+          onEndSleep={onEndSleep}
+          onOpenModal={setModal}
+          onStartSleep={onStartSleep}
+          sleepPrediction={sleepPrediction}
+          summary={summary}
+          timeline={timeline}
+        />
+      ) : null}
+
+      {activeTab === "sleep" ? (
+        <SleepTab
+          currentSleep={currentSleep}
+          onEndSleep={onEndSleep}
+          onStartSleep={onStartSleep}
+          sleepPrediction={sleepPrediction}
+          sleeps={sleeps}
+          summary={summary}
+          timeline={timeline}
+        />
+      ) : null}
+
+      {activeTab === "feeding" ? (
+        <FeedingTab feeds={feeds} latestFeed={latestFeed} onOpenModal={setModal} summary={summary} timeline={timeline} />
+      ) : null}
+
+      {activeTab === "cleaning" ? (
+        <CleaningTab diapers={diapers} latestDiaper={latestDiaper} onOpenModal={setModal} summary={summary} timeline={timeline} />
+      ) : null}
+
+      {activeTab === "notes" ? (
+        <NotesTab events={notes} onDeleteEvent={onDeleteEvent} onOpenModal={setModal} />
+      ) : null}
+
+      {activeTab === "contractions" ? (
+        <ContractionsTab contractions={contractions} onOpenModal={setModal} />
+      ) : null}
+
+      {activeTab === "checklist" ? (
+        <HospitalChecklistTab
+          checklist={household?.settings?.hospitalChecklist ?? {}}
+          onToggleItem={onSaveHospitalChecklistItem}
+        />
+      ) : null}
+
+      {activeTab === "settings" ? (
+        <SettingsTab
+          careStage={careStage}
+          household={household}
+          onOpenContraction={() => setModal("contraction")}
+          onRequestNotifications={onRequestNotifications}
+          onSaveCareStage={onSaveCareStage}
+          onSaveFeedingDefaults={onSaveFeedingDefaults}
+          onSignOut={onSignOut}
+          defaultBottleAmount={defaultBottleAmount}
+          defaultBottleUnit={defaultBottleUnit}
+        />
+      ) : null}
+
+      <Message text={message} />
+      <QuickLogModal
+        defaultBottleAmount={defaultBottleAmount}
+        defaultBottleUnit={defaultBottleUnit}
+        kind={modal}
+        onClose={() => setModal(null)}
+        onLogEvent={onLogEvent}
+      />
+    </>
+  );
+}
+
+function BabyHeader({
+  activeBaby,
+  activeTab,
+  currentSleep,
+  latestDiaper,
+  latestFeed,
+}: {
+  activeBaby: Baby;
+  activeTab: BabyTab;
+  currentSleep: BabyEvent | null;
+  latestDiaper: BabyEvent | null;
+  latestFeed: BabyEvent | null;
+}) {
+  const feedMinutes = minutesBetween(latestFeed?.startedAt);
+  const diaperMinutes = minutesBetween(latestDiaper?.startedAt);
+  const status = currentSleep
+    ? `Sleeping ${formatDuration(Date.now() - currentSleep.startedAt)}`
+    : [
+        feedMinutes === null ? "No feed yet" : `Fed ${formatDuration(feedMinutes * 60000)} ago`,
+        diaperMinutes === null ? "No diaper yet" : `Diaper ${formatDuration(diaperMinutes * 60000)} ago`,
+      ].join(" · ");
+
+  return (
+    <View style={styles.headerShell}>
+      <View style={styles.brandRow}>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{activeBaby.name.slice(0, 1).toUpperCase()}</Text>
+        </View>
+        <View style={styles.headerCopy}>
+          <Text style={styles.kicker}>{activeTab}</Text>
+          <Text style={styles.title}>{activeBaby.name}</Text>
+        </View>
+      </View>
+      <View style={styles.statusPill}>
+        <MaterialCommunityIcons name={currentSleep ? "moon-waning-crescent" : "star-four-points-outline"} size={16} color={colors.gold} />
+        <Text numberOfLines={1} style={styles.statusPillText}>{status}</Text>
+      </View>
+    </View>
+  );
+}
+
+function OverviewTab({
+  currentSleep,
+  events,
+  latestDiaper,
+  latestFeed,
+  onEndSleep,
+  onOpenModal,
+  onStartSleep,
+  sleepPrediction,
+  summary,
+  timeline,
+}: {
+  currentSleep: BabyEvent | null;
+  events: BabyEvent[];
+  latestDiaper: BabyEvent | null;
+  latestFeed: BabyEvent | null;
+  onEndSleep: () => void;
+  onOpenModal: (kind: ModalKind) => void;
+  onStartSleep: () => void;
+  sleepPrediction: SleepPrediction | null;
+  summary: DailySummary | null;
+  timeline: CareTimelineAnalysis;
+}) {
+  return (
+    <>
+      <HeroCard currentSleep={currentSleep} latestDiaper={latestDiaper} latestFeed={latestFeed} sleepPrediction={sleepPrediction} />
+      <FuturesightCard timeline={timeline} />
+      <View style={styles.quickGrid}>
+        <ActionTile icon="baby-bottle-outline" label="Feed" tone="feed" onPress={() => onOpenModal("feed")} />
+        <ActionTile icon="water-outline" label="Diaper" tone="diaper" onPress={() => onOpenModal("diaper")} />
+        <ActionTile
+          icon={currentSleep ? "weather-sunset-up" : "moon-waning-crescent"}
+          label={currentSleep ? "End sleep" : "Start sleep"}
+          tone="sleep"
+          onPress={currentSleep ? onEndSleep : onStartSleep}
+        />
+        <ActionTile icon="notebook-plus-outline" label="Note" tone="note" onPress={() => onOpenModal("note")} />
+      </View>
+      <MetricGrid summary={summary} />
+      <RecentEvents events={events.slice(0, 5)} />
+    </>
+  );
+}
+
+function SleepTab({
+  currentSleep,
+  onEndSleep,
+  onStartSleep,
+  sleepPrediction,
+  sleeps,
+  summary,
+  timeline,
+}: {
+  currentSleep: BabyEvent | null;
+  onEndSleep: () => void;
+  onStartSleep: () => void;
+  sleepPrediction: SleepPrediction | null;
+  sleeps: BabyEvent[];
+  summary: DailySummary | null;
+  timeline: CareTimelineAnalysis;
+}) {
+  return (
+    <>
+      <Card tone="elevated">
+        <SectionHeader icon="moon-waning-crescent" title={currentSleep ? "Sleep in progress" : "Sleep rhythm"} eyebrow="Rest" />
+        <Text style={styles.displayLine}>
+          {currentSleep ? formatDuration(Date.now() - currentSleep.startedAt) : formatDuration((summary?.sleepMinutes ?? 0) * 60000)}
+        </Text>
+        <Text style={styles.body}>{currentSleep ? `Started at ${formatTime(currentSleep.startedAt)}` : "Total sleep logged today."}</Text>
+        <ActionButton label={currentSleep ? "End sleep" : "Start sleep"} onPress={currentSleep ? onEndSleep : onStartSleep} tone="sleep" />
+      </Card>
+      {sleepPrediction ? (
+        <InsightCard
+          icon="star-four-points-outline"
+          title="Next sleep window"
+          body={`${formatTime(sleepPrediction.earliestAt)}-${formatTime(sleepPrediction.latestAt)} · ${sleepPrediction.reason}`}
+        />
+      ) : null}
+      <DomainForecast kind="sleep" timeline={timeline} />
+      <EventList empty="No sleep sessions yet." events={sleeps.slice(0, 8)} />
+    </>
+  );
+}
+
+function FeedingTab({
+  feeds,
+  latestFeed,
+  onOpenModal,
+  summary,
+  timeline,
+}: {
+  feeds: BabyEvent[];
+  latestFeed: BabyEvent | null;
+  onOpenModal: (kind: ModalKind) => void;
+  summary: DailySummary | null;
+  timeline: CareTimelineAnalysis;
+}) {
+  return (
+    <>
+      <Card tone="elevated">
+        <SectionHeader icon="baby-bottle-outline" title="Feeding" eyebrow="Nourish" />
+        <View style={styles.duoRow}>
+          <MiniStat label="Feeds" value={`${summary?.feedCount ?? 0}`} />
+          <MiniStat label="Bottle" value={`${Math.round(summary?.bottleMl ?? 0)} ml`} />
+        </View>
+        <Text style={styles.body}>{latestFeed ? `Last feed at ${formatTime(latestFeed.startedAt)}` : "No feeding logged yet today."}</Text>
+        <ActionButton label="Log feed" onPress={() => onOpenModal("feed")} tone="feed" />
+      </Card>
+      <DomainForecast kind="feed" timeline={timeline} />
+      <EventList empty="No feeds yet." events={feeds.slice(0, 10)} />
+    </>
+  );
+}
+
+function CleaningTab({
+  diapers,
+  latestDiaper,
+  onOpenModal,
+  summary,
+  timeline,
+}: {
+  diapers: BabyEvent[];
+  latestDiaper: BabyEvent | null;
+  onOpenModal: (kind: ModalKind) => void;
+  summary: DailySummary | null;
+  timeline: CareTimelineAnalysis;
+}) {
+  return (
+    <>
+      <Card tone="elevated">
+        <SectionHeader icon="water-outline" title="Cleaning" eyebrow="Care" />
+        <View style={styles.duoRow}>
+          <MiniStat label="Wet" value={`${summary?.wetDiapers ?? 0}`} />
+          <MiniStat label="Dirty" value={`${summary?.dirtyDiapers ?? 0}`} />
+        </View>
+        <Text style={styles.body}>{latestDiaper ? `Last diaper at ${formatTime(latestDiaper.startedAt)}` : "No diaper logged yet today."}</Text>
+        <ActionButton label="Log diaper" onPress={() => onOpenModal("diaper")} tone="diaper" />
+      </Card>
+      <DomainForecast kind="clean" timeline={timeline} />
+      <EventList empty="No diapers yet." events={diapers.slice(0, 10)} />
+    </>
+  );
+}
+
+function NotesTab({
+  events,
+  onDeleteEvent,
+  onOpenModal,
+}: {
+  events: BabyEvent[];
+  onDeleteEvent: (eventId: string) => void;
+  onOpenModal: (kind: ModalKind) => void;
+}) {
+  return (
+    <>
+      <Card tone="elevated">
+        <SectionHeader icon="notebook-outline" title="Notes" eyebrow="Memory" />
+        <Text style={styles.body}>A calmer place for handoffs, symptoms, questions, and the little details you want preserved.</Text>
+        <ActionButton label="Add note" onPress={() => onOpenModal("note")} tone="light" />
+      </Card>
+      <EventList empty="No notes yet." events={events} onDeleteEvent={onDeleteEvent} />
+    </>
+  );
+}
+
+const HOSPITAL_CHECKLIST = [
+  { id: "birth-plan", label: "Birth plan", icon: "file-document-outline" },
+  { id: "insurance-id", label: "Insurance and ID", icon: "card-account-details-outline" },
+  { id: "phone-chargers", label: "Phone chargers", icon: "cellphone-charging" },
+  { id: "parent-clothes", label: "Parent clothes", icon: "hanger" },
+  { id: "baby-going-home", label: "Baby going-home outfit", icon: "tshirt-crew-outline" },
+  { id: "car-seat", label: "Car seat installed", icon: "car-child-seat" },
+  { id: "snacks-water", label: "Snacks and water bottle", icon: "food-apple-outline" },
+  { id: "toiletries", label: "Toiletries", icon: "toothbrush-paste" },
+] as const;
+
+function ContractionsTab({
+  contractions,
+  onOpenModal,
+}: {
+  contractions: BabyEvent[];
+  onOpenModal: (kind: ModalKind) => void;
+}) {
+  const recent = contractions.slice(0, 8);
+  const latest = recent[0];
+  const lastHour = contractions.filter((event) => Date.now() - event.startedAt <= 60 * 60 * 1000);
+  const averageDuration = lastHour.length
+    ? Math.round(
+        lastHour.reduce((total, event) => {
+          const duration = typeof event.details.durationSeconds === "number"
+            ? event.details.durationSeconds
+            : event.endedAt
+              ? Math.round((event.endedAt - event.startedAt) / 1000)
+              : 0;
+          return total + duration;
+        }, 0) / lastHour.length,
+      )
+    : 0;
+  const spacingMinutes =
+    recent.length >= 2 ? Math.round((recent[0].startedAt - recent[1].startedAt) / 60000) : null;
+
+  return (
+    <>
+      <View style={styles.prebirthHero}>
+        <View style={styles.prebirthGlow} />
+        <Text style={styles.heroEyebrow}>Prebirth</Text>
+        <Text style={styles.heroTitle}>Contraction command center.</Text>
+        <Text style={styles.heroBody}>
+          Track timing, spacing, and duration without digging through postbirth care tools.
+        </Text>
+      </View>
+      <View style={styles.quickGrid}>
+        <ActionTile icon="timer-plus-outline" label="Log contraction" tone="hospital" onPress={() => onOpenModal("contraction")} />
+      </View>
+      <View style={styles.metricsGrid}>
+        <MetricCard icon="timer-outline" label="Last hour" value={`${lastHour.length}`} color={colors.hospital} />
+        <MetricCard icon="clock-outline" label="Spacing" value={spacingMinutes === null ? "--" : `${spacingMinutes}m`} color={colors.feed} />
+        <MetricCard icon="progress-clock" label="Avg duration" value={averageDuration ? `${averageDuration}s` : "--"} color={colors.sleep} />
+        <MetricCard icon="calendar-clock" label="Latest" value={latest ? formatTime(latest.startedAt) : "--"} color={colors.diaper} />
+      </View>
+      <InsightCard
+        icon="hospital-box-outline"
+        title="Hospital signal"
+        body="Use your clinician's instructions first. A common rule of thumb is contractions about 5 minutes apart, lasting 60 seconds, for 1 hour."
+      />
+      <EventList empty="No contractions logged yet." events={recent} />
+    </>
+  );
+}
+
+function HospitalChecklistTab({
+  checklist,
+  onToggleItem,
+}: {
+  checklist: Record<string, boolean>;
+  onToggleItem: (itemId: string, isComplete: boolean) => void;
+}) {
+  const completeCount = HOSPITAL_CHECKLIST.filter((item) => checklist[item.id]).length;
+  const percent = Math.round((completeCount / HOSPITAL_CHECKLIST.length) * 100);
+
+  return (
+    <>
+      <Card tone="elevated">
+        <SectionHeader icon="clipboard-check-outline" title="Hospital checklist" eyebrow="Prebirth" />
+        <Text style={styles.displayLine}>{percent}%</Text>
+        <Text style={styles.body}>{completeCount} of {HOSPITAL_CHECKLIST.length} essentials ready.</Text>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${percent}%` }]} />
+        </View>
+      </Card>
+      <View style={styles.checklist}>
+        {HOSPITAL_CHECKLIST.map((item) => {
+          const isComplete = Boolean(checklist[item.id]);
+          return (
+            <Pressable
+              key={item.id}
+              onPress={() => onToggleItem(item.id, !isComplete)}
+              style={({ pressed }) => [styles.checkItem, isComplete && styles.checkItemDone, pressed && styles.pressed]}
+            >
+              <View style={[styles.checkIcon, isComplete && styles.checkIconDone]}>
+                <MaterialCommunityIcons
+                  name={isComplete ? "check" : item.icon}
+                  size={21}
+                  color={isComplete ? colors.paper : colors.ink}
+                />
+              </View>
+              <Text style={[styles.checkLabel, isComplete && styles.checkLabelDone]}>{item.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </>
+  );
+}
+
+function SettingsTab({
+  careStage,
+  defaultBottleAmount,
+  defaultBottleUnit,
+  household,
+  onOpenContraction,
+  onRequestNotifications,
+  onSaveCareStage,
+  onSaveFeedingDefaults,
+  onSignOut,
+}: {
+  careStage: "prebirth" | "postbirth";
+  defaultBottleAmount: number;
+  defaultBottleUnit: "ml" | "oz";
+  household: Household | null;
+  onOpenContraction: () => void;
+  onRequestNotifications: () => void;
+  onSaveCareStage: (careStage: "prebirth" | "postbirth") => void;
+  onSaveFeedingDefaults: (input: { defaultBottleAmount: number; defaultBottleUnit: "ml" | "oz" }) => void;
+  onSignOut: () => void;
+}) {
+  const [amount, setAmount] = useState(String(defaultBottleAmount));
+  const [unit, setUnit] = useState<"ml" | "oz">(defaultBottleUnit);
+
+  return (
+    <>
+      <Card tone="elevated">
+        <SectionHeader icon="home-heart" title={household?.name ?? "Household"} eyebrow="Settings" />
+        <View style={styles.stageSwitch}>
+          <Pressable
+            onPress={() => onSaveCareStage("prebirth")}
+            style={[styles.stageOption, careStage === "prebirth" && styles.stageOptionActive]}
+          >
+            <MaterialCommunityIcons name="timer-outline" size={20} color={careStage === "prebirth" ? colors.paper : colors.ink} />
+            <Text style={[styles.stageOptionText, careStage === "prebirth" && styles.stageOptionTextActive]}>Prebirth</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => onSaveCareStage("postbirth")}
+            style={[styles.stageOption, careStage === "postbirth" && styles.stageOptionActive]}
+          >
+            <MaterialCommunityIcons name="view-dashboard-outline" size={20} color={careStage === "postbirth" ? colors.paper : colors.ink} />
+            <Text style={[styles.stageOptionText, careStage === "postbirth" && styles.stageOptionTextActive]}>Postbirth</Text>
+          </Pressable>
+        </View>
+        <View style={styles.settingRow}>
+          <Text style={styles.settingLabel}>Invite code</Text>
+          <Text style={styles.settingValue}>{household?.inviteCode ?? "Loading"}</Text>
+        </View>
+        <View style={styles.settingRow}>
+          <Text style={styles.settingLabel}>Members</Text>
+          <Text style={styles.settingValue}>{household?.memberIds.length ?? 0}</Text>
+        </View>
+      </Card>
+      <Card tone="elevated">
+        <SectionHeader icon="baby-bottle-outline" title="Feeding defaults" eyebrow="Preference" />
+        <Text style={styles.body}>Used as the starter value when logging bottle feeds.</Text>
+        <Field label="Default bottle amount" keyboardType="numeric" value={amount} onChangeText={setAmount} placeholder="90" />
+        <View style={styles.unitToggle}>
+          <Pressable onPress={() => setUnit("ml")} style={[styles.unitOption, unit === "ml" && styles.unitOptionActive]}>
+            <Text style={[styles.unitOptionText, unit === "ml" && styles.unitOptionTextActive]}>ml</Text>
+          </Pressable>
+          <Pressable onPress={() => setUnit("oz")} style={[styles.unitOption, unit === "oz" && styles.unitOptionActive]}>
+            <Text style={[styles.unitOptionText, unit === "oz" && styles.unitOptionTextActive]}>oz</Text>
+          </Pressable>
+        </View>
+        <ActionButton
+          label="Save feeding default"
+          onPress={() => onSaveFeedingDefaults({ defaultBottleAmount: Number(amount) || 0, defaultBottleUnit: unit })}
+        />
+      </Card>
+      <View style={styles.quickGrid}>
+        <ActionTile icon="bell-outline" label="Notifications" tone="note" onPress={onRequestNotifications} />
+        <ActionTile icon="timer-outline" label="Contraction" tone="hospital" onPress={onOpenContraction} />
+      </View>
+      <ActionButton label="Sign out" onPress={onSignOut} tone="light" />
+    </>
+  );
+}
+
+function HeroCard({
+  currentSleep,
+  latestDiaper,
+  latestFeed,
+  sleepPrediction,
+}: {
+  currentSleep: BabyEvent | null;
+  latestDiaper: BabyEvent | null;
+  latestFeed: BabyEvent | null;
+  sleepPrediction: SleepPrediction | null;
+}) {
+  return (
+    <View style={styles.hero}>
+      <View style={styles.heroOrnament} />
+      <View style={styles.heroContent}>
+        <Text style={styles.heroEyebrow}>Care overview</Text>
+        <Text style={styles.heroTitle}>{currentSleep ? "Resting beautifully." : "Everything at a glance."}</Text>
+        <Text style={styles.heroBody}>
+          {currentSleep
+            ? `Asleep for ${formatDuration(Date.now() - currentSleep.startedAt)}.`
+            : `${latestFeed ? `Fed ${formatTime(latestFeed.startedAt)}` : "No feed yet"} · ${latestDiaper ? `Diaper ${formatTime(latestDiaper.startedAt)}` : "No diaper yet"}`}
+        </Text>
+        {sleepPrediction ? <Text style={styles.heroAside}>Next sleep window: {formatTime(sleepPrediction.earliestAt)}-{formatTime(sleepPrediction.latestAt)}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+function FuturesightCard({ timeline }: { timeline: CareTimelineAnalysis }) {
+  const nextItems = timeline.forecast.slice(0, 4);
+  return (
+    <Card tone="elevated">
+      <SectionHeader eyebrow="Futuresight" icon="timeline-clock-outline" title="Past 24h · Next 24h" />
+      <CareTimelineVisual timeline={timeline} />
+      <View style={styles.forecastStrip}>
+        {nextItems.length === 0 ? <Text style={styles.body}>Log a few events and predictions will sharpen.</Text> : null}
+        {nextItems.map((item) => (
+          <View key={item.id} style={styles.forecastChip}>
+            <View style={[styles.forecastDot, { backgroundColor: kindColor(item.kind) }]} />
+            <Text style={styles.forecastChipText}>{item.label} · {formatTime(item.startedAt)}</Text>
+          </View>
+        ))}
+      </View>
+    </Card>
+  );
+}
+
+function DomainForecast({ kind, timeline }: { kind: CareForecastKind; timeline: CareTimelineAnalysis }) {
+  const history = timeline.history.filter((item) => item.kind === kind);
+  const forecast = timeline.forecast.filter((item) => item.kind === kind);
+  const next = forecast[0];
+  const stat =
+    kind === "feed"
+      ? timeline.stats.averageFeedIntervalMinutes
+      : kind === "clean"
+        ? timeline.stats.averageCleanIntervalMinutes
+        : timeline.stats.averageWakeWindowMinutes;
+  return (
+    <Card tone="warm">
+      <SectionHeader eyebrow="Pattern" icon="chart-timeline-variant" title={`${kindLabel(kind)} forecast`} />
+      <Text style={styles.body}>
+        {next
+          ? `Next likely ${kindLabel(kind).toLowerCase()} around ${formatTime(next.startedAt)}. ${next.reason ?? ""}`
+          : `More ${kindLabel(kind).toLowerCase()} logs will make this forecast useful.`}
+      </Text>
+      <Text style={styles.patternMeta}>
+        Last 24h: {history.length} · Average interval: {stat ? `${stat}m` : "learning"}
+      </Text>
+      <CareTimelineVisual compact kindFilter={kind} timeline={timeline} />
+    </Card>
+  );
+}
+
+function CareTimelineVisual({
+  compact = false,
+  kindFilter,
+  timeline,
+}: {
+  compact?: boolean;
+  kindFilter?: CareForecastKind;
+  timeline: CareTimelineAnalysis;
+}) {
+  const start = timeline.pastStartAt;
+  const end = timeline.futureEndAt;
+  const now = timeline.generatedAt;
+  const items = [...timeline.history, ...timeline.forecast].filter((item) => !kindFilter || item.kind === kindFilter);
+  const width = compact ? 720 : 980;
+  const laneHeight = compact ? 30 : 38;
+  const lanes: CareForecastKind[] = kindFilter ? [kindFilter] : ["feed", "sleep", "clean"];
+  const total = end - start;
+  const nowLeft = ((now - start) / total) * width;
+
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <View style={[styles.timelineCanvas, { height: lanes.length * laneHeight + 38, width }]}>
+        <View style={[styles.nowLine, { left: nowLeft }]} />
+        <Text style={[styles.nowLabel, { left: Math.max(0, nowLeft - 18) }]}>now</Text>
+        <View style={styles.timelineLabels}>
+          <Text style={styles.timelineEdgeLabel}>-24h</Text>
+          <Text style={styles.timelineEdgeLabel}>+24h</Text>
+        </View>
+        {lanes.map((lane, laneIndex) => (
+          <View key={lane} style={[styles.timelineLane, { top: 28 + laneIndex * laneHeight }]}>
+            <Text style={styles.laneLabel}>{kindLabel(lane)}</Text>
+            <View style={styles.laneTrack} />
+            {items
+              .filter((item) => item.kind === lane)
+              .map((item) => {
+                const left = Math.max(72, ((item.startedAt - start) / total) * width);
+                const rawWidth = (((item.endedAt ?? item.startedAt + 20 * 60000) - item.startedAt) / total) * width;
+                const blockWidth = Math.max(item.source === "forecast" ? 34 : 18, rawWidth);
+                return (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.timelineItem,
+                      {
+                        backgroundColor: item.source === "forecast" ? "transparent" : kindColor(item.kind),
+                        borderColor: kindColor(item.kind),
+                        borderStyle: item.source === "forecast" ? "dashed" : "solid",
+                        left,
+                        width: blockWidth,
+                      },
+                    ]}
+                  />
+                );
+              })}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+function MetricGrid({ summary }: { summary: DailySummary | null }) {
+  return (
+    <View style={styles.metricsGrid}>
+      <MetricCard icon="baby-bottle-outline" label="Feeds" value={`${summary?.feedCount ?? 0}`} color={colors.feed} />
+      <MetricCard icon="water-outline" label="Wet" value={`${summary?.wetDiapers ?? 0}`} color={colors.diaper} />
+      <MetricCard icon="emoticon-poop-outline" label="Dirty" value={`${summary?.dirtyDiapers ?? 0}`} color={colors.hospital} />
+      <MetricCard icon="moon-waning-crescent" label="Sleep" value={formatDuration((summary?.sleepMinutes ?? 0) * 60000)} color={colors.sleep} />
+    </View>
+  );
+}
+
+function MetricCard({
+  color,
+  icon,
+  label,
+  value,
+}: {
+  color: string;
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  label: string;
+  value: string;
+}) {
+  return (
+    <View style={styles.metricCard}>
+      <MaterialCommunityIcons name={icon} size={22} color={color} />
+      <Text style={styles.metricValue}>{value}</Text>
+      <Text style={styles.metricLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function MiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.miniStat}>
+      <Text style={styles.miniValue}>{value}</Text>
+      <Text style={styles.metricLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function ActionTile({
+  icon,
+  label,
+  onPress,
+  tone,
+}: {
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  label: string;
+  onPress: () => void;
+  tone: "feed" | "diaper" | "sleep" | "note" | "hospital";
+}) {
+  const palette = {
+    feed: [colors.feed, colors.feedSoft],
+    diaper: [colors.diaper, colors.diaperSoft],
+    sleep: [colors.sleep, colors.sleepSoft],
+    note: [colors.note, colors.noteSoft],
+    hospital: [colors.hospital, colors.hospitalSoft],
+  }[tone];
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.actionTile, pressed && styles.pressed]}>
+      <View style={[styles.actionIcon, { backgroundColor: palette[1] }]}>
+        <MaterialCommunityIcons name={icon} size={24} color={palette[0]} />
+      </View>
+      <Text style={styles.actionLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function SectionHeader({
+  eyebrow,
+  icon,
+  title,
+}: {
+  eyebrow: string;
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  title: string;
+}) {
+  return (
+    <View style={styles.sectionHeader}>
+      <View style={styles.sectionIcon}>
+        <MaterialCommunityIcons name={icon} size={20} color={colors.ink} />
+      </View>
+      <View>
+        <Text style={styles.sectionEyebrow}>{eyebrow}</Text>
+        <Text style={styles.sectionTitle}>{title}</Text>
+      </View>
+    </View>
+  );
+}
+
+function InsightCard({ body, icon, title }: { body: string; icon: keyof typeof MaterialCommunityIcons.glyphMap; title: string }) {
+  return (
+    <Card tone="warm">
+      <SectionHeader eyebrow="Insight" icon={icon} title={title} />
+      <Text style={styles.body}>{body}</Text>
+    </Card>
+  );
+}
+
+function RecentEvents({ events }: { events: BabyEvent[] }) {
+  return (
+    <Card>
+      <SectionHeader eyebrow="Live log" icon="history" title="Recent care" />
+      <EventList empty="No care events yet." events={events} compact />
+    </Card>
+  );
+}
+
+function EventList({
+  compact = false,
+  empty,
+  events,
+  onDeleteEvent,
+}: {
+  compact?: boolean;
+  empty: string;
+  events: BabyEvent[];
+  onDeleteEvent?: (eventId: string) => void;
+}) {
+  if (events.length === 0) {
+    return <Text style={styles.body}>{empty}</Text>;
+  }
+  return (
+    <View style={styles.eventList}>
+      {events.map((event) => (
+        <View key={event.id} style={styles.eventRow}>
+          <View style={[styles.eventDot, { backgroundColor: eventColor(event) }]} />
+          <View style={styles.eventCopy}>
+            <Text style={styles.eventTitle}>{eventTitle(event)}</Text>
+            <Text style={styles.eventMeta}>{formatEventTime(event)}</Text>
+            {!compact && event.note ? <Text style={styles.body}>{event.note}</Text> : null}
+          </View>
+          {onDeleteEvent ? (
+            <Pressable onPress={() => onDeleteEvent(event.id)} style={styles.deleteButton}>
+              <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.health} />
+            </Pressable>
+          ) : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function QuickLogModal({
+  defaultBottleAmount,
+  defaultBottleUnit,
+  kind,
+  onClose,
+  onLogEvent,
+}: {
+  defaultBottleAmount: number;
+  defaultBottleUnit: "ml" | "oz";
+  kind: ModalKind;
+  onClose: () => void;
+  onLogEvent: (event: Omit<NewBabyEvent, "babyId" | "createdBy">) => void;
+}) {
+  const [amount, setAmount] = useState(String(defaultBottleAmount || ""));
+  const [note, setNote] = useState("");
+  const insets = useSafeAreaInsets();
+  if (!kind) return null;
+
+  const save = (event: Omit<NewBabyEvent, "babyId" | "createdBy">) => {
+    onLogEvent(event);
+    setAmount(String(defaultBottleAmount || ""));
+    setNote("");
+    onClose();
+  };
+
+  return (
+    <Modal animationType="slide" transparent visible onRequestClose={onClose}>
+      <View style={styles.modalBackdrop}>
+        <View style={[styles.modalCard, { paddingBottom: 16 + insets.bottom }]}>
+          <SectionHeader eyebrow="Quick log" icon={modalIcon(kind)} title={modalTitle(kind)} />
+          {kind === "feed" ? (
+            <>
+              <Field label={`Bottle amount (${defaultBottleUnit})`} keyboardType="numeric" value={amount} onChangeText={setAmount} placeholder={String(defaultBottleAmount || 90)} />
+              <ActionButton
+                label="Log bottle"
+                onPress={() =>
+                  save({
+                    type: "feed_bottle",
+                    startedAt: Date.now(),
+                    endedAt: Date.now(),
+                    details: { amount: Number(amount) || defaultBottleAmount || 0, unit: defaultBottleUnit, milkType: "breast_milk" },
+                    source: "manual",
+                    note,
+                  })
+                }
+                tone="feed"
+              />
+              <ActionButton
+                label="Log breastfeeding"
+                onPress={() =>
+                  save({
+                    type: "feed_breast",
+                    startedAt: Date.now(),
+                    endedAt: Date.now(),
+                    details: { leftDurationSeconds: 0, rightDurationSeconds: 0, switches: [] },
+                    source: "manual",
+                    note,
+                  })
+                }
+                tone="light"
+              />
+            </>
+          ) : null}
+          {kind === "diaper" ? (
+            <View style={styles.quickGrid}>
+              <ActionButton label="Wet" onPress={() => save({ type: "diaper", startedAt: Date.now(), endedAt: Date.now(), details: { wet: true, dirty: false }, source: "manual", note })} tone="diaper" />
+              <ActionButton label="Dirty" onPress={() => save({ type: "diaper", startedAt: Date.now(), endedAt: Date.now(), details: { wet: false, dirty: true }, source: "manual", note })} tone="diaper" />
+              <ActionButton label="Mixed" onPress={() => save({ type: "diaper", startedAt: Date.now(), endedAt: Date.now(), details: { wet: true, dirty: true }, source: "manual", note })} tone="diaper" />
+            </View>
+          ) : null}
+          {kind === "note" ? (
+            <>
+              <Field label="Note" value={note} onChangeText={setNote} placeholder="What should everyone know?" />
+              <ActionButton label="Save note" onPress={() => save({ type: "note", startedAt: Date.now(), endedAt: Date.now(), details: {}, source: "manual", note })} />
+            </>
+          ) : null}
+          {kind === "contraction" ? (
+            <>
+              <Field label="Duration seconds" keyboardType="numeric" value={amount} onChangeText={setAmount} placeholder="60" />
+              <ActionButton
+                label="Log contraction"
+                onPress={() =>
+                  save({
+                    type: "contraction",
+                    startedAt: Date.now() - (Number(amount) || 60) * 1000,
+                    endedAt: Date.now(),
+                    details: { durationSeconds: Number(amount) || 60, intensity: "moderate", sessionId: "default" },
+                    source: "manual",
+                    note,
+                  })
+                }
+                tone="hospital"
+              />
+            </>
+          ) : null}
+          {kind !== "note" ? <Field label="Note" value={note} onChangeText={setNote} placeholder="Optional" /> : null}
+          <ActionButton label="Cancel" onPress={onClose} tone="light" />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const modalTitle = (kind: Exclude<ModalKind, null>) =>
+  ({ feed: "Log feed", diaper: "Log diaper", note: "Add note", contraction: "Log contraction" })[kind];
+
+const modalIcon = (kind: Exclude<ModalKind, null>): keyof typeof MaterialCommunityIcons.glyphMap =>
+  ({
+    feed: "baby-bottle-outline",
+    diaper: "water-outline",
+    note: "notebook-plus-outline",
+    contraction: "timer-outline",
+  })[kind] as keyof typeof MaterialCommunityIcons.glyphMap;
+
+const eventColor = (event: BabyEvent) => {
+  if (event.type.startsWith("feed")) return colors.feed;
+  if (event.type === "diaper") return colors.diaper;
+  if (event.type === "sleep") return colors.sleep;
+  if (event.type === "contraction") return colors.hospital;
+  return colors.note;
+};
+
+const eventTitle = (event: BabyEvent): string => {
+  if (event.type === "feed_bottle") return `Bottle · ${event.details.amount ?? 0}${event.details.unit ?? "ml"}`;
+  if (event.type === "feed_breast") return "Breastfeeding";
+  if (event.type === "diaper") {
+    if (event.details.wet && event.details.dirty) return "Mixed diaper";
+    if (event.details.wet) return "Wet diaper";
+    if (event.details.dirty) return "Dirty diaper";
+    return "Diaper";
+  }
+  if (event.type === "sleep") return event.endedAt ? "Sleep session" : "Sleep in progress";
+  if (event.type === "contraction") return "Contraction";
+  if (event.type === "note") return "Note";
+  return event.type.replace("_", " ");
+};
+
+const formatEventTime = (event: BabyEvent): string => {
+  if (event.endedAt && event.endedAt !== event.startedAt) {
+    return `${formatTime(event.startedAt)}-${formatTime(event.endedAt)} · ${formatDuration(event.endedAt - event.startedAt)}`;
+  }
+  return formatTime(event.startedAt);
+};
+
+const kindColor = (kind: CareForecastKind) => {
+  if (kind === "feed") return colors.feed;
+  if (kind === "sleep") return colors.sleep;
+  return colors.diaper;
+};
+
+const kindLabel = (kind: CareForecastKind) => {
+  if (kind === "feed") return "Feed";
+  if (kind === "sleep") return "Sleep";
+  return "Clean";
+};
+
+const styles = StyleSheet.create({
+  headerShell: {
+    gap: 14,
+  },
+  brandRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+  },
+  avatar: {
+    alignItems: "center",
+    backgroundColor: colors.ink,
+    borderRadius: 22,
+    height: 56,
+    justifyContent: "center",
+    width: 56,
+  },
+  avatarText: {
+    color: colors.gold,
+    fontSize: 25,
+    fontWeight: "900",
+  },
+  headerCopy: {
+    flex: 1,
+  },
+  kicker: {
+    color: colors.feed,
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+  },
+  title: {
+    color: colors.ink,
+    fontSize: 35,
+    fontWeight: "900",
+    lineHeight: 40,
+  },
+  statusPill: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: colors.paper,
+    borderColor: colors.line,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    maxWidth: "100%",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  statusPillText: {
+    color: colors.muted,
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  hero: {
+    backgroundColor: colors.ink,
+    borderRadius: radii.xl,
+    minHeight: 188,
+    overflow: "hidden",
+    padding: 20,
+    ...shadow,
+  },
+  heroOrnament: {
+    backgroundColor: "rgba(201,161,94,0.18)",
+    borderRadius: 100,
+    height: 190,
+    position: "absolute",
+    right: -58,
+    top: -64,
+    width: 190,
+  },
+  heroContent: {
+    gap: 8,
+    maxWidth: "86%",
+  },
+  heroEyebrow: {
+    color: colors.gold,
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 1.1,
+    textTransform: "uppercase",
+  },
+  heroTitle: {
+    color: colors.paper,
+    fontSize: 31,
+    fontWeight: "900",
+    lineHeight: 36,
+  },
+  heroBody: {
+    color: "#DED5C8",
+    fontSize: 15,
+    fontWeight: "700",
+    lineHeight: 22,
+  },
+  heroAside: {
+    color: colors.gold,
+    fontSize: 13,
+    fontWeight: "900",
+    marginTop: 4,
+  },
+  quickGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  actionTile: {
+    alignItems: "center",
+    backgroundColor: colors.paper,
+    borderColor: colors.line,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    flexBasis: "47%",
+    flexGrow: 1,
+    gap: 10,
+    minHeight: 112,
+    justifyContent: "center",
+    padding: 14,
+  },
+  actionIcon: {
+    alignItems: "center",
+    borderRadius: 999,
+    height: 44,
+    justifyContent: "center",
+    width: 44,
+  },
+  actionLabel: {
+    color: colors.ink,
+    fontSize: 15,
+    fontWeight: "900",
+  },
+  pressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.99 }],
+  },
+  prebirthHero: {
+    backgroundColor: colors.hospital,
+    borderRadius: radii.xl,
+    gap: 8,
+    minHeight: 190,
+    overflow: "hidden",
+    padding: 20,
+    ...shadow,
+  },
+  prebirthGlow: {
+    backgroundColor: "rgba(255,253,248,0.18)",
+    borderRadius: 120,
+    height: 210,
+    position: "absolute",
+    right: -70,
+    top: -76,
+    width: 210,
+  },
+  metricsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  metricCard: {
+    backgroundColor: colors.paper,
+    borderColor: colors.line,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    flexBasis: "47%",
+    flexGrow: 1,
+    gap: 7,
+    minHeight: 118,
+    padding: 14,
+  },
+  metricValue: {
+    color: colors.ink,
+    fontSize: 27,
+    fontWeight: "900",
+  },
+  metricLabel: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
+  duoRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  miniStat: {
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flex: 1,
+    gap: 4,
+    padding: 14,
+  },
+  miniValue: {
+    color: colors.ink,
+    fontSize: 24,
+    fontWeight: "900",
+  },
+  sectionHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+  },
+  sectionIcon: {
+    alignItems: "center",
+    backgroundColor: colors.paperWarm,
+    borderRadius: 999,
+    height: 38,
+    justifyContent: "center",
+    width: 38,
+  },
+  sectionEyebrow: {
+    color: colors.softText,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
+  },
+  sectionTitle: {
+    color: colors.ink,
+    fontSize: 20,
+    fontWeight: "900",
+  },
+  displayLine: {
+    color: colors.ink,
+    fontSize: 40,
+    fontWeight: "900",
+  },
+  body: {
+    color: colors.muted,
+    fontSize: 15,
+    fontWeight: "600",
+    lineHeight: 22,
+  },
+  eventList: {
+    gap: 12,
+  },
+  eventRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: 10,
+  },
+  eventDot: {
+    borderRadius: 999,
+    height: 10,
+    marginTop: 7,
+    width: 10,
+  },
+  eventCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  eventTitle: {
+    color: colors.ink,
+    fontSize: 15,
+    fontWeight: "900",
+  },
+  eventMeta: {
+    color: colors.softText,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  deleteButton: {
+    padding: 6,
+  },
+  settingRow: {
+    alignItems: "center",
+    borderTopColor: colors.line,
+    borderTopWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingTop: 12,
+  },
+  settingLabel: {
+    color: colors.muted,
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  settingValue: {
+    color: colors.ink,
+    fontSize: 16,
+    fontWeight: "900",
+  },
+  stageSwitch: {
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 6,
+    padding: 5,
+  },
+  stageOption: {
+    alignItems: "center",
+    borderRadius: radii.md,
+    flex: 1,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    minHeight: 48,
+    paddingHorizontal: 10,
+  },
+  stageOptionActive: {
+    backgroundColor: colors.ink,
+  },
+  stageOptionText: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  stageOptionTextActive: {
+    color: colors.paper,
+  },
+  unitToggle: {
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flexDirection: "row",
+    padding: 4,
+  },
+  unitOption: {
+    alignItems: "center",
+    borderRadius: radii.sm,
+    flex: 1,
+    paddingVertical: 10,
+  },
+  unitOptionActive: {
+    backgroundColor: colors.ink,
+  },
+  unitOptionText: {
+    color: colors.muted,
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  unitOptionTextActive: {
+    color: colors.paper,
+  },
+  forecastStrip: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  forecastChip: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  forecastDot: {
+    borderRadius: 999,
+    height: 8,
+    width: 8,
+  },
+  forecastChipText: {
+    color: colors.ink,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  patternMeta: {
+    color: colors.softText,
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+  timelineCanvas: {
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    marginTop: 2,
+    overflow: "hidden",
+    paddingTop: 10,
+  },
+  timelineLabels: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+  },
+  timelineEdgeLabel: {
+    color: colors.softText,
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  nowLine: {
+    backgroundColor: colors.ink,
+    bottom: 0,
+    position: "absolute",
+    top: 0,
+    width: 2,
+    zIndex: 4,
+  },
+  nowLabel: {
+    color: colors.ink,
+    fontSize: 10,
+    fontWeight: "900",
+    position: "absolute",
+    top: 4,
+    zIndex: 5,
+  },
+  timelineLane: {
+    height: 28,
+    left: 0,
+    position: "absolute",
+    right: 0,
+  },
+  laneLabel: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: "900",
+    left: 12,
+    position: "absolute",
+    top: 6,
+    width: 52,
+  },
+  laneTrack: {
+    backgroundColor: colors.line,
+    height: 2,
+    left: 72,
+    position: "absolute",
+    right: 12,
+    top: 15,
+  },
+  timelineItem: {
+    borderRadius: 999,
+    borderWidth: 2,
+    height: 14,
+    position: "absolute",
+    top: 9,
+  },
+  progressTrack: {
+    backgroundColor: colors.line,
+    borderRadius: 999,
+    height: 10,
+    overflow: "hidden",
+  },
+  progressFill: {
+    backgroundColor: colors.hospital,
+    borderRadius: 999,
+    height: "100%",
+  },
+  checklist: {
+    gap: 10,
+  },
+  checkItem: {
+    alignItems: "center",
+    backgroundColor: colors.paper,
+    borderColor: colors.line,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    minHeight: 66,
+    padding: 14,
+  },
+  checkItemDone: {
+    backgroundColor: colors.paperWarm,
+    borderColor: colors.gold,
+  },
+  checkIcon: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderRadius: 999,
+    height: 38,
+    justifyContent: "center",
+    width: 38,
+  },
+  checkIconDone: {
+    backgroundColor: colors.ink,
+  },
+  checkLabel: {
+    color: colors.ink,
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "900",
+  },
+  checkLabelDone: {
+    color: colors.muted,
+    textDecorationLine: "line-through",
+  },
+  modalBackdrop: {
+    backgroundColor: "rgba(23,40,32,0.36)",
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  modalCard: {
+    backgroundColor: colors.background,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    gap: 12,
+    padding: 16,
+  },
+});
