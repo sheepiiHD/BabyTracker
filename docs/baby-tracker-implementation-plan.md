@@ -1,4 +1,4 @@
-# Baby Tracker Android App Implementation Plan
+# Tiny Days Android App Implementation Plan
 
 ## Product Vision
 
@@ -38,7 +38,7 @@ For the baby app, reuse the architectural ideas, not the chore/game domain:
 
 ## App Name And Positioning
 
-Working name: `Baby Console`.
+Working name: `Tiny Days`.
 
 Other possible names:
 

@@ -22,7 +22,7 @@ export function SignInScreen({ isBusy, message, onGoogleSignIn, setupReady }: Si
         <View style={styles.mark}>
           <MaterialCommunityIcons name="moon-waning-crescent" size={34} color={colors.gold} />
         </View>
-        <Text style={styles.kicker}>Baby Console</Text>
+        <Text style={styles.kicker}>Tiny Days</Text>
         <Text style={styles.title}>Care, remembered beautifully.</Text>
         <Text style={styles.subtitle}>
           A private household command center for feeds, diapers, sleep, notes, contractions, and the quiet patterns of a new life.

@@ -1,6 +1,6 @@
-# Baby Console
+# Tiny Days
 
-Baby Console is an Android-first Expo app for shared household baby care tracking.
+Tiny Days is an Android-first Expo app for shared household baby care tracking.
 
 Current implemented slice:
 

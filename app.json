@@ -1,12 +1,14 @@
 {
   "expo": {
-    "name": "Baby Console",
-    "slug": "baby-console",
+    "name": "Tiny Days",
+    "slug": "tiny-days",
     "version": "0.1.0",
     "orientation": "portrait",
+    "icon": "./assets/tiny-days-icon.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
+      "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#F7F2EA"
     },
@@ -15,6 +17,10 @@
     },
     "android": {
       "edgeToEdgeEnabled": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFF8EC"
+      },
       "predictiveBackGestureEnabled": false,
       "package": "com.sheepii.babyconsole"
     },

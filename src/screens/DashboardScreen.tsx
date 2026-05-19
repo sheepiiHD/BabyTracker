@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -114,7 +114,7 @@ export function DashboardScreen({
       ) : null}
 
       {activeTab === "contractions" ? (
-        <ContractionsTab contractions={contractions} onOpenModal={setModal} />
+        <ContractionsTab contractions={contractions} onLogEvent={onLogEvent} onOpenModal={setModal} />
       ) : null}
 
       {activeTab === "checklist" ? (
@@ -165,12 +165,15 @@ function BabyHeader({
 }) {
   const feedMinutes = minutesBetween(latestFeed?.startedAt);
   const diaperMinutes = minutesBetween(latestDiaper?.startedAt);
+  const isPrebirthTab = activeTab === "contractions" || activeTab === "checklist";
   const status = currentSleep
     ? `Sleeping ${formatDuration(Date.now() - currentSleep.startedAt)}`
     : [
         feedMinutes === null ? "No feed yet" : `Fed ${formatDuration(feedMinutes * 60000)} ago`,
         diaperMinutes === null ? "No diaper yet" : `Diaper ${formatDuration(diaperMinutes * 60000)} ago`,
       ].join(" · ");
+
+  const displayStatus = isPrebirthTab ? "Prebirth mode - contractions and hospital readiness" : status;
 
   return (
     <View style={styles.headerShell}>
@@ -185,7 +188,7 @@ function BabyHeader({
       </View>
       <View style={styles.statusPill}>
         <MaterialCommunityIcons name={currentSleep ? "moon-waning-crescent" : "star-four-points-outline"} size={16} color={colors.gold} />
-        <Text numberOfLines={1} style={styles.statusPillText}>{status}</Text>
+        <Text numberOfLines={1} style={styles.statusPillText}>{displayStatus}</Text>
       </View>
     </View>
   );
@@ -369,11 +372,17 @@ const HOSPITAL_CHECKLIST = [
 
 function ContractionsTab({
   contractions,
+  onLogEvent,
   onOpenModal,
 }: {
   contractions: BabyEvent[];
+  onLogEvent: (event: Omit<NewBabyEvent, "babyId" | "createdBy">) => void;
   onOpenModal: (kind: ModalKind) => void;
 }) {
+  const [holdStartedAt, setHoldStartedAt] = useState<number | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [pendingContraction, setPendingContraction] = useState<{ startedAt: number; endedAt: number; durationSeconds: number } | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recent = contractions.slice(0, 8);
   const latest = recent[0];
   const lastHour = contractions.filter((event) => Date.now() - event.startedAt <= 60 * 60 * 1000);
@@ -391,33 +400,127 @@ function ContractionsTab({
     : 0;
   const spacingMinutes =
     recent.length >= 2 ? Math.round((recent[0].startedAt - recent[1].startedAt) / 60000) : null;
+  const hospitalSignal = lastHour.length >= 6 && spacingMinutes !== null && spacingMinutes <= 5 && averageDuration >= 60;
+  const watchSignal = lastHour.length >= 3 || (spacingMinutes !== null && spacingMinutes <= 8);
+  const hospitalStatus = hospitalSignal ? "Call / go in" : watchSignal ? "Watch closely" : "Early tracking";
+  const hospitalBody = hospitalSignal
+    ? "Your recent pattern is close to the common 5-1-1 hospital rule. Follow your clinician's instructions."
+    : watchSignal
+      ? "Contractions are building. Keep timing each one and watch spacing over the next hour."
+      : "Start timing each contraction so Tiny Days can see the pattern clearly.";
+
+  useEffect(() => {
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    };
+  }, []);
+
+  const startHold = () => {
+    const startedAt = Date.now();
+    setPendingContraction(null);
+    setHoldStartedAt(startedAt);
+    setElapsedSeconds(0);
+    if (intervalRef.current) clearInterval(intervalRef.current);
+    intervalRef.current = setInterval(() => {
+      setElapsedSeconds(Math.max(1, Math.round((Date.now() - startedAt) / 1000)));
+    }, 250);
+  };
+
+  const endHold = () => {
+    if (!holdStartedAt) return;
+    const endedAt = Date.now();
+    if (intervalRef.current) clearInterval(intervalRef.current);
+    intervalRef.current = null;
+    const durationSeconds = Math.max(1, Math.round((endedAt - holdStartedAt) / 1000));
+    setHoldStartedAt(null);
+    setElapsedSeconds(durationSeconds);
+    setPendingContraction({ startedAt: holdStartedAt, endedAt, durationSeconds });
+  };
+
+  const confirmHold = () => {
+    if (!pendingContraction) return;
+    onLogEvent({
+      type: "contraction",
+      startedAt: pendingContraction.startedAt,
+      endedAt: pendingContraction.endedAt,
+      details: { durationSeconds: pendingContraction.durationSeconds, intensity: "moderate", sessionId: "default" },
+      source: "timer",
+      note: "Logged with press-and-hold timer.",
+    });
+    setPendingContraction(null);
+    setElapsedSeconds(0);
+  };
 
   return (
     <>
       <View style={styles.prebirthHero}>
         <View style={styles.prebirthGlow} />
-        <Text style={styles.heroEyebrow}>Prebirth</Text>
-        <Text style={styles.heroTitle}>Contraction command center.</Text>
-        <Text style={styles.heroBody}>
-          Track timing, spacing, and duration without digging through postbirth care tools.
-        </Text>
+        <Text style={styles.heroEyebrow}>Hospital status</Text>
+        <Text style={styles.laborHeroTitle}>{hospitalStatus}</Text>
+        <Text style={styles.laborHeroBody}>{hospitalBody}</Text>
+        <View style={styles.laborStatusGrid}>
+          <View style={styles.laborStatusPill}>
+            <Text style={styles.laborStatusValue}>{lastHour.length}</Text>
+            <Text style={styles.laborStatusLabel}>Last hour</Text>
+          </View>
+          <View style={styles.laborStatusPill}>
+            <Text style={styles.laborStatusValue}>{spacingMinutes === null ? "--" : `${spacingMinutes}m`}</Text>
+            <Text style={styles.laborStatusLabel}>Spacing</Text>
+          </View>
+          <View style={styles.laborStatusPill}>
+            <Text style={styles.laborStatusValue}>{averageDuration ? `${averageDuration}s` : "--"}</Text>
+            <Text style={styles.laborStatusLabel}>Avg length</Text>
+          </View>
+        </View>
       </View>
-      <View style={styles.quickGrid}>
-        <ActionTile icon="timer-plus-outline" label="Log contraction" tone="hospital" onPress={() => onOpenModal("contraction")} />
-      </View>
-      <View style={styles.metricsGrid}>
-        <MetricCard icon="timer-outline" label="Last hour" value={`${lastHour.length}`} color={colors.hospital} />
-        <MetricCard icon="clock-outline" label="Spacing" value={spacingMinutes === null ? "--" : `${spacingMinutes}m`} color={colors.feed} />
-        <MetricCard icon="progress-clock" label="Avg duration" value={averageDuration ? `${averageDuration}s` : "--"} color={colors.sleep} />
-        <MetricCard icon="calendar-clock" label="Latest" value={latest ? formatTime(latest.startedAt) : "--"} color={colors.diaper} />
-      </View>
-      <InsightCard
-        icon="hospital-box-outline"
-        title="Hospital signal"
-        body="Use your clinician's instructions first. A common rule of thumb is contractions about 5 minutes apart, lasting 60 seconds, for 1 hour."
-      />
-      <EventList empty="No contractions logged yet." events={recent} />
+      <Card tone="elevated">
+        <SectionHeader icon="gesture-tap-hold" title="Easy contraction log" eyebrow="Press and hold" />
+        <Text style={styles.body}>Hold the button when a contraction starts. Release when it ends. Tiny Days will ask you to confirm before saving.</Text>
+        <Pressable
+          onPressIn={startHold}
+          onPressOut={endHold}
+          style={({ pressed }) => [styles.holdButton, (pressed || Boolean(holdStartedAt)) && styles.holdButtonActive]}
+        >
+          <View style={styles.holdIconRing}>
+            <MaterialCommunityIcons name={holdStartedAt ? "timer-sand" : "gesture-tap-hold"} size={34} color={colors.paper} />
+          </View>
+          <Text style={styles.holdTimer}>{formatHoldSeconds(holdStartedAt ? elapsedSeconds : pendingContraction?.durationSeconds ?? 0)}</Text>
+          <Text style={styles.holdLabel}>{holdStartedAt ? "Release when it ends" : "Press and hold"}</Text>
+        </Pressable>
+        {pendingContraction ? (
+          <View style={styles.confirmCard}>
+            <Text style={styles.confirmTitle}>Was that correct?</Text>
+            <Text style={styles.body}>
+              Started {formatTime(pendingContraction.startedAt)} and lasted {formatHoldSeconds(pendingContraction.durationSeconds)}.
+            </Text>
+            <View style={styles.confirmActions}>
+              <ActionButton label="Count it" onPress={confirmHold} tone="hospital" />
+              <ActionButton label="Try again" onPress={() => setPendingContraction(null)} tone="light" />
+            </View>
+          </View>
+        ) : null}
+        <Pressable onPress={() => onOpenModal("contraction")} style={({ pressed }) => [styles.manualButton, pressed && styles.pressed]}>
+          <MaterialCommunityIcons name="pencil-outline" size={18} color={colors.hospital} />
+          <Text style={styles.manualButtonText}>Manually log contraction</Text>
+        </Pressable>
+      </Card>
+      <RecentContractions contractions={recent} latest={latest} />
     </>
+  );
+}
+
+function RecentContractions({
+  contractions,
+  latest,
+}: {
+  contractions: BabyEvent[];
+  latest: BabyEvent | undefined;
+}) {
+  return (
+    <Card>
+      <SectionHeader icon="history" title="Recent contractions" eyebrow={latest ? `Latest ${formatTime(latest.startedAt)}` : "No history yet"} />
+      <EventList empty="No contractions logged yet." events={contractions} compact />
+    </Card>
   );
 }
 
@@ -966,6 +1069,14 @@ const formatEventTime = (event: BabyEvent): string => {
   return formatTime(event.startedAt);
 };
 
+const formatHoldSeconds = (seconds: number): string => {
+  const safeSeconds = Math.max(0, seconds);
+  const minutes = Math.floor(safeSeconds / 60);
+  const remainingSeconds = safeSeconds % 60;
+  if (minutes <= 0) return `${remainingSeconds}s`;
+  return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
+};
+
 const kindColor = (kind: CareForecastKind) => {
   if (kind === "feed") return colors.feed;
   if (kind === "sleep") return colors.sleep;
@@ -1118,10 +1229,9 @@ const styles = StyleSheet.create({
   prebirthHero: {
     backgroundColor: colors.hospital,
     borderRadius: radii.xl,
-    gap: 8,
-    minHeight: 190,
+    gap: 10,
     overflow: "hidden",
-    padding: 20,
+    padding: 16,
     ...shadow,
   },
   prebirthGlow: {
@@ -1132,6 +1242,107 @@ const styles = StyleSheet.create({
     right: -70,
     top: -76,
     width: 210,
+  },
+  laborStatusGrid: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 2,
+  },
+  laborHeroTitle: {
+    color: colors.paper,
+    fontSize: 28,
+    fontWeight: "900",
+    lineHeight: 32,
+  },
+  laborHeroBody: {
+    color: "#F1E7DA",
+    fontSize: 13,
+    fontWeight: "700",
+    lineHeight: 19,
+  },
+  laborStatusPill: {
+    backgroundColor: "rgba(255,253,248,0.14)",
+    borderColor: "rgba(255,253,248,0.22)",
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flex: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 9,
+  },
+  laborStatusValue: {
+    color: colors.paper,
+    fontSize: 18,
+    fontWeight: "900",
+  },
+  laborStatusLabel: {
+    color: "#F1E7DA",
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+  holdButton: {
+    alignItems: "center",
+    backgroundColor: colors.hospital,
+    borderRadius: radii.xl,
+    gap: 6,
+    justifyContent: "center",
+    minHeight: 152,
+    padding: 18,
+  },
+  holdButtonActive: {
+    backgroundColor: colors.ink,
+    transform: [{ scale: 0.99 }],
+  },
+  holdIconRing: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,253,248,0.18)",
+    borderRadius: 999,
+    height: 58,
+    justifyContent: "center",
+    width: 58,
+  },
+  holdTimer: {
+    color: colors.paper,
+    fontSize: 42,
+    fontWeight: "900",
+    lineHeight: 48,
+  },
+  holdLabel: {
+    color: "#F1E7DA",
+    fontSize: 13,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
+  confirmCard: {
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    gap: 10,
+    padding: 14,
+  },
+  confirmTitle: {
+    color: colors.ink,
+    fontSize: 18,
+    fontWeight: "900",
+  },
+  confirmActions: {
+    gap: 8,
+  },
+  manualButton: {
+    alignItems: "center",
+    alignSelf: "center",
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  manualButtonText: {
+    color: colors.hospital,
+    fontSize: 13,
+    fontWeight: "900",
   },
   metricsGrid: {
     flexDirection: "row",
