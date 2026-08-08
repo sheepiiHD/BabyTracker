@@ -1,4 +1,5 @@
 import * as Notifications from "expo-notifications";
+import { Platform } from "react-native";
 
 import type { BabyEvent, NotificationPrefs, SleepPrediction } from "../types/baby";
 
@@ -15,6 +16,42 @@ Notifications.setNotificationHandler({
 export const requestNotificationPermissions = async (): Promise<boolean> => {
   const { status } = await Notifications.requestPermissionsAsync();
   return status === "granted";
+};
+
+const MONITOR_ALERTS_CHANNEL_ID = "monitor-alerts";
+
+const ensureMonitorAlertsChannel = async () => {
+  if (Platform.OS !== "android") return;
+  await Notifications.setNotificationChannelAsync(MONITOR_ALERTS_CHANNEL_ID, {
+    name: "Sound monitor alerts",
+    importance: Notifications.AndroidImportance.MAX,
+    sound: "default",
+    vibrationPattern: [0, 250, 150, 250],
+  });
+};
+
+export const monitorNotificationPermissionGranted = async (): Promise<boolean> => {
+  const { status } = await Notifications.getPermissionsAsync();
+  return status === "granted";
+};
+
+export const requestMonitorNotificationPermissions = async (): Promise<boolean> => {
+  await ensureMonitorAlertsChannel();
+  const granted = await requestNotificationPermissions();
+  return granted;
+};
+
+export const presentMonitorSoundNotification = async () => {
+  await ensureMonitorAlertsChannel();
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: "Sound detected",
+      body: "Open Tiny Days to listen.",
+      data: { tag: "monitor_sound" },
+      sound: "default",
+    },
+    trigger: { channelId: MONITOR_ALERTS_CHANNEL_ID },
+  });
 };
 
 export const scheduleSleepPredictionNotification = async (

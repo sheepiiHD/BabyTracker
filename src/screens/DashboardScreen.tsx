@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,7 +9,7 @@ import { Field } from "../components/Field";
 import { Message } from "../components/Message";
 import { formatDuration, formatTime, minutesBetween } from "../lib/date";
 import { analyzeCareTimeline } from "../services/forecast";
-import { colors, radii, shadow } from "../styles/theme";
+import { colors, radii, shadow, typography } from "../styles/theme";
 import type { Baby, BabyEvent, CareForecastKind, CareTimelineAnalysis, CareTimelineItem, DailySummary, Household, NewBabyEvent, SleepPrediction } from "../types/baby";
 
 type BabyTab = "overview" | "sleep" | "feeding" | "cleaning" | "notes" | "contractions" | "checklist" | "settings";
@@ -72,20 +72,23 @@ export function DashboardScreen({
 
   return (
     <>
-      <BabyHeader activeBaby={activeBaby} activeTab={activeTab} currentSleep={currentSleep} latestDiaper={latestDiaper} latestFeed={latestFeed} />
+      <BabyHeader
+        activeBaby={activeBaby}
+        activeTab={activeTab}
+        currentSleep={currentSleep}
+        latestDiaper={latestDiaper}
+        latestFeed={latestFeed}
+        sleepPrediction={sleepPrediction}
+      />
 
       {activeTab === "overview" ? (
         <OverviewTab
           currentSleep={currentSleep}
           events={events}
-          latestDiaper={latestDiaper}
-          latestFeed={latestFeed}
           onEndSleep={onEndSleep}
           onOpenModal={setModal}
           onStartSleep={onStartSleep}
-          sleepPrediction={sleepPrediction}
           summary={summary}
-          timeline={timeline}
         />
       ) : null}
 
@@ -156,12 +159,14 @@ function BabyHeader({
   currentSleep,
   latestDiaper,
   latestFeed,
+  sleepPrediction,
 }: {
   activeBaby: Baby;
   activeTab: BabyTab;
   currentSleep: BabyEvent | null;
   latestDiaper: BabyEvent | null;
   latestFeed: BabyEvent | null;
+  sleepPrediction: SleepPrediction | null;
 }) {
   const feedMinutes = minutesBetween(latestFeed?.startedAt);
   const diaperMinutes = minutesBetween(latestDiaper?.startedAt);
@@ -173,22 +178,66 @@ function BabyHeader({
         diaperMinutes === null ? "No diaper yet" : `Diaper ${formatDuration(diaperMinutes * 60000)} ago`,
       ].join(" · ");
 
-  const displayStatus = isPrebirthTab ? "Prebirth mode - contractions and hospital readiness" : status;
+  const displayStatus = isPrebirthTab ? "Prebirth mode · contractions and hospital readiness" : status;
+  const pageTitle: Record<BabyTab, string> = {
+    overview: "Overview",
+    sleep: "Sleep",
+    feeding: "Feeding",
+    cleaning: "Diapers",
+    notes: "Notes",
+    contractions: "Contractions",
+    checklist: "Hospital checklist",
+    settings: "Settings",
+  };
+
+  if (activeTab === "overview") {
+    return (
+      <View style={styles.headerShell}>
+        <View style={styles.mastheadRow}>
+          <Text style={styles.mastheadTitle}>Tiny Days</Text>
+          <View style={styles.householdMark}>
+            <MaterialCommunityIcons name="account-multiple-outline" size={20} color={colors.ink} />
+          </View>
+        </View>
+        <View style={styles.overviewHero}>
+          <Image source={require("../../assets/tiny-days-icon.png")} style={styles.heroIllustration} />
+          <View style={styles.overviewHeroCopy}>
+            <Text style={styles.overviewBabyName}>{activeBaby.name}</Text>
+            <Text style={styles.overviewStatus}>{status}</Text>
+            <Text style={styles.overviewTagline}>{currentSleep ? "Resting beautifully." : "Everything at a glance."}</Text>
+          </View>
+          <MaterialCommunityIcons name="sprout-outline" size={42} color={colors.diaper} style={styles.heroLeaf} />
+        </View>
+        {sleepPrediction ? (
+          <View style={styles.nextSleepCard}>
+            <View style={styles.nextSleepIcon}>
+              <MaterialCommunityIcons name="clock-outline" size={21} color={colors.ink} />
+            </View>
+            <View style={styles.nextSleepCopy}>
+              <Text style={styles.nextSleepLabel}>Next sleep window</Text>
+              <Text style={styles.nextSleepTime}>
+                {formatTime(sleepPrediction.earliestAt)}–{formatTime(sleepPrediction.latestAt)}
+              </Text>
+            </View>
+            <MaterialCommunityIcons name="weather-night" size={24} color={colors.sleep} />
+          </View>
+        ) : null}
+      </View>
+    );
+  }
 
   return (
     <View style={styles.headerShell}>
-      <View style={styles.brandRow}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{activeBaby.name.slice(0, 1).toUpperCase()}</Text>
-        </View>
-        <View style={styles.headerCopy}>
-          <Text style={styles.kicker}>{activeTab}</Text>
-          <Text style={styles.title}>{activeBaby.name}</Text>
+      <View style={styles.mastheadRow}>
+        <Text style={styles.mastheadTitle}>Tiny Days</Text>
+        <View style={styles.householdMark}>
+          <Text style={styles.householdInitial}>{activeBaby.name.slice(0, 1).toUpperCase()}</Text>
         </View>
       </View>
-      <View style={styles.statusPill}>
-        <MaterialCommunityIcons name={currentSleep ? "moon-waning-crescent" : "star-four-points-outline"} size={16} color={colors.gold} />
-        <Text numberOfLines={1} style={styles.statusPillText}>{displayStatus}</Text>
+      <View style={styles.pageHeading}>
+        <Text style={styles.kicker}>{activeBaby.name}</Text>
+        <Text style={styles.title}>{pageTitle[activeTab]}</Text>
+        <Text numberOfLines={2} style={styles.pageStatus}>{displayStatus}</Text>
       </View>
     </View>
   );
@@ -197,31 +246,21 @@ function BabyHeader({
 function OverviewTab({
   currentSleep,
   events,
-  latestDiaper,
-  latestFeed,
   onEndSleep,
   onOpenModal,
   onStartSleep,
-  sleepPrediction,
   summary,
-  timeline,
 }: {
   currentSleep: BabyEvent | null;
   events: BabyEvent[];
-  latestDiaper: BabyEvent | null;
-  latestFeed: BabyEvent | null;
   onEndSleep: () => void;
   onOpenModal: (kind: ModalKind) => void;
   onStartSleep: () => void;
-  sleepPrediction: SleepPrediction | null;
   summary: DailySummary | null;
-  timeline: CareTimelineAnalysis;
 }) {
   return (
     <>
-      <HeroCard currentSleep={currentSleep} latestDiaper={latestDiaper} latestFeed={latestFeed} sleepPrediction={sleepPrediction} />
-      <FuturesightCard timeline={timeline} />
-      <View style={styles.quickGrid}>
+      <View style={styles.quickActionRow}>
         <ActionTile icon="baby-bottle-outline" label="Feed" tone="feed" onPress={() => onOpenModal("feed")} />
         <ActionTile icon="water-outline" label="Diaper" tone="diaper" onPress={() => onOpenModal("diaper")} />
         <ActionTile
@@ -324,7 +363,7 @@ function CleaningTab({
   return (
     <>
       <Card tone="elevated">
-        <SectionHeader icon="water-outline" title="Cleaning" eyebrow="Care" />
+        <SectionHeader icon="water-outline" title="Diapers" eyebrow="Care" />
         <View style={styles.duoRow}>
           <MiniStat label="Wet" value={`${summary?.wetDiapers ?? 0}`} />
           <MiniStat label="Dirty" value={`${summary?.dirtyDiapers ?? 0}`} />
@@ -648,53 +687,6 @@ function SettingsTab({
   );
 }
 
-function HeroCard({
-  currentSleep,
-  latestDiaper,
-  latestFeed,
-  sleepPrediction,
-}: {
-  currentSleep: BabyEvent | null;
-  latestDiaper: BabyEvent | null;
-  latestFeed: BabyEvent | null;
-  sleepPrediction: SleepPrediction | null;
-}) {
-  return (
-    <View style={styles.hero}>
-      <View style={styles.heroOrnament} />
-      <View style={styles.heroContent}>
-        <Text style={styles.heroEyebrow}>Care overview</Text>
-        <Text style={styles.heroTitle}>{currentSleep ? "Resting beautifully." : "Everything at a glance."}</Text>
-        <Text style={styles.heroBody}>
-          {currentSleep
-            ? `Asleep for ${formatDuration(Date.now() - currentSleep.startedAt)}.`
-            : `${latestFeed ? `Fed ${formatTime(latestFeed.startedAt)}` : "No feed yet"} · ${latestDiaper ? `Diaper ${formatTime(latestDiaper.startedAt)}` : "No diaper yet"}`}
-        </Text>
-        {sleepPrediction ? <Text style={styles.heroAside}>Next sleep window: {formatTime(sleepPrediction.earliestAt)}-{formatTime(sleepPrediction.latestAt)}</Text> : null}
-      </View>
-    </View>
-  );
-}
-
-function FuturesightCard({ timeline }: { timeline: CareTimelineAnalysis }) {
-  const nextItems = timeline.forecast.slice(0, 4);
-  return (
-    <Card tone="elevated">
-      <SectionHeader eyebrow="Futuresight" icon="timeline-clock-outline" title="Past 24h · Next 24h" />
-      <CareTimelineVisual timeline={timeline} />
-      <View style={styles.forecastStrip}>
-        {nextItems.length === 0 ? <Text style={styles.body}>Log a few events and predictions will sharpen.</Text> : null}
-        {nextItems.map((item) => (
-          <View key={item.id} style={styles.forecastChip}>
-            <View style={[styles.forecastDot, { backgroundColor: kindColor(item.kind) }]} />
-            <Text style={styles.forecastChipText}>{item.label} · {formatTime(item.startedAt)}</Text>
-          </View>
-        ))}
-      </View>
-    </Card>
-  );
-}
-
 function DomainForecast({ kind, timeline }: { kind: CareForecastKind; timeline: CareTimelineAnalysis }) {
   const history = timeline.history.filter((item) => item.kind === kind);
   const forecast = timeline.forecast.filter((item) => item.kind === kind);
@@ -788,7 +780,7 @@ function MetricGrid({ summary }: { summary: DailySummary | null }) {
       <MetricCard icon="baby-bottle-outline" label="Feeds" value={`${summary?.feedCount ?? 0}`} color={colors.feed} />
       <MetricCard icon="water-outline" label="Wet" value={`${summary?.wetDiapers ?? 0}`} color={colors.diaper} />
       <MetricCard icon="emoticon-poop-outline" label="Dirty" value={`${summary?.dirtyDiapers ?? 0}`} color={colors.hospital} />
-      <MetricCard icon="moon-waning-crescent" label="Sleep" value={formatDuration((summary?.sleepMinutes ?? 0) * 60000)} color={colors.sleep} />
+      <MetricCard icon="moon-waning-crescent" label="Sleep" value={formatDuration((summary?.sleepMinutes ?? 0) * 60000)} color={colors.sleep} isLast />
     </View>
   );
 }
@@ -796,18 +788,20 @@ function MetricGrid({ summary }: { summary: DailySummary | null }) {
 function MetricCard({
   color,
   icon,
+  isLast = false,
   label,
   value,
 }: {
   color: string;
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  isLast?: boolean;
   label: string;
   value: string;
 }) {
   return (
-    <View style={styles.metricCard}>
-      <MaterialCommunityIcons name={icon} size={22} color={color} />
-      <Text style={styles.metricValue}>{value}</Text>
+    <View style={[styles.metricCard, !isLast && styles.metricCardDivider]}>
+      <MaterialCommunityIcons name={icon} size={18} color={color} />
+      <Text adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={styles.metricValue}>{value}</Text>
       <Text style={styles.metricLabel}>{label}</Text>
     </View>
   );
@@ -843,7 +837,7 @@ function ActionTile({
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.actionTile, pressed && styles.pressed]}>
       <View style={[styles.actionIcon, { backgroundColor: palette[1] }]}>
-        <MaterialCommunityIcons name={icon} size={24} color={palette[0]} />
+        <MaterialCommunityIcons name={icon} size={21} color={palette[0]} />
       </View>
       <Text style={styles.actionLabel}>{label}</Text>
     </Pressable>
@@ -884,7 +878,7 @@ function InsightCard({ body, icon, title }: { body: string; icon: keyof typeof M
 function RecentEvents({ events }: { events: BabyEvent[] }) {
   return (
     <Card>
-      <SectionHeader eyebrow="Live log" icon="history" title="Recent care" />
+      <SectionHeader eyebrow="Today" icon="history" title="Recent care" />
       <EventList empty="No care events yet." events={events} compact />
     </Card>
   );
@@ -906,9 +900,11 @@ function EventList({
   }
   return (
     <View style={styles.eventList}>
-      {events.map((event) => (
-        <View key={event.id} style={styles.eventRow}>
-          <View style={[styles.eventDot, { backgroundColor: eventColor(event) }]} />
+      {events.map((event, index) => (
+        <View key={event.id} style={[styles.eventRow, index > 0 && styles.eventRowBorder]}>
+          <View style={[styles.eventIcon, { backgroundColor: eventSoftColor(event) }]}>
+            <MaterialCommunityIcons name={eventIcon(event)} size={18} color={eventColor(event)} />
+          </View>
           <View style={styles.eventCopy}>
             <Text style={styles.eventTitle}>{eventTitle(event)}</Text>
             <Text style={styles.eventMeta}>{formatEventTime(event)}</Text>
@@ -918,7 +914,7 @@ function EventList({
             <Pressable onPress={() => onDeleteEvent(event.id)} style={styles.deleteButton}>
               <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.health} />
             </Pressable>
-          ) : null}
+          ) : compact ? <MaterialCommunityIcons name="chevron-right" size={19} color={colors.softText} /> : null}
         </View>
       ))}
     </View>
@@ -943,6 +939,14 @@ function QuickLogModal({
   const insets = useSafeAreaInsets();
   if (!kind) return null;
 
+  const amountStep = defaultBottleUnit === "ml" ? 10 : 0.5;
+  const adjustAmount = (direction: -1 | 1) => {
+    const parsed = Number(amount);
+    const current = Number.isFinite(parsed) && parsed > 0 ? parsed : defaultBottleAmount || amountStep;
+    const next = Math.max(amountStep, current + direction * amountStep);
+    setAmount(String(Number(next.toFixed(defaultBottleUnit === "ml" ? 0 : 1))));
+  };
+
   const save = (event: Omit<NewBabyEvent, "babyId" | "createdBy">) => {
     onLogEvent(event);
     setAmount(String(defaultBottleAmount || ""));
@@ -954,10 +958,31 @@ function QuickLogModal({
     <Modal animationType="slide" transparent visible onRequestClose={onClose}>
       <View style={styles.modalBackdrop}>
         <View style={[styles.modalCard, { paddingBottom: 16 + insets.bottom }]}>
-          <SectionHeader eyebrow="Quick log" icon={modalIcon(kind)} title={modalTitle(kind)} />
+          <View style={styles.sheetHandle} />
+          <View style={styles.sheetHeader}>
+            <View style={styles.sheetTitleCopy}>
+              <Text style={styles.sheetEyebrow}>Quick log</Text>
+              <Text style={styles.sheetTitle}>{modalTitle(kind)}</Text>
+            </View>
+            <View style={styles.sheetIcon}>
+              <MaterialCommunityIcons name={modalIcon(kind)} size={24} color={colors.ink} />
+            </View>
+          </View>
           {kind === "feed" ? (
             <>
-              <Field label={`Bottle amount (${defaultBottleUnit})`} keyboardType="numeric" value={amount} onChangeText={setAmount} placeholder={String(defaultBottleAmount || 90)} />
+              <Text style={styles.stepperLabel}>Bottle amount</Text>
+              <View style={styles.feedStepper}>
+                <View style={[styles.stepperKindIcon, { backgroundColor: colors.feedSoft }]}>
+                  <MaterialCommunityIcons name="baby-bottle-outline" size={27} color={colors.feed} />
+                </View>
+                <AmountStepButton accessibilityLabel={`Decrease by ${amountStep} ${defaultBottleUnit}`} icon="minus" onPress={() => adjustAmount(-1)} />
+                <View style={styles.amountReadout}>
+                  <Text style={styles.amountValue}>{Number(amount) || defaultBottleAmount || 0}</Text>
+                  <Text style={styles.amountUnit}>{defaultBottleUnit}</Text>
+                </View>
+                <AmountStepButton accessibilityLabel={`Increase by ${amountStep} ${defaultBottleUnit}`} icon="plus" onPress={() => adjustAmount(1)} />
+              </View>
+              <Field label="Note (optional)" value={note} onChangeText={setNote} placeholder="Add a note…" />
               <ActionButton
                 label="Log bottle"
                 onPress={() =>
@@ -989,11 +1014,14 @@ function QuickLogModal({
             </>
           ) : null}
           {kind === "diaper" ? (
-            <View style={styles.quickGrid}>
-              <ActionButton label="Wet" onPress={() => save({ type: "diaper", startedAt: Date.now(), endedAt: Date.now(), details: { wet: true, dirty: false }, source: "manual", note })} tone="diaper" />
-              <ActionButton label="Dirty" onPress={() => save({ type: "diaper", startedAt: Date.now(), endedAt: Date.now(), details: { wet: false, dirty: true }, source: "manual", note })} tone="diaper" />
-              <ActionButton label="Mixed" onPress={() => save({ type: "diaper", startedAt: Date.now(), endedAt: Date.now(), details: { wet: true, dirty: true }, source: "manual", note })} tone="diaper" />
-            </View>
+            <>
+              <Field label="Note (optional)" value={note} onChangeText={setNote} placeholder="Add a note…" />
+              <View style={styles.quickGrid}>
+                <ActionButton label="Wet" onPress={() => save({ type: "diaper", startedAt: Date.now(), endedAt: Date.now(), details: { wet: true, dirty: false }, source: "manual", note })} tone="diaper" />
+                <ActionButton label="Dirty" onPress={() => save({ type: "diaper", startedAt: Date.now(), endedAt: Date.now(), details: { wet: false, dirty: true }, source: "manual", note })} tone="diaper" />
+                <ActionButton label="Mixed" onPress={() => save({ type: "diaper", startedAt: Date.now(), endedAt: Date.now(), details: { wet: true, dirty: true }, source: "manual", note })} tone="diaper" />
+              </View>
+            </>
           ) : null}
           {kind === "note" ? (
             <>
@@ -1004,6 +1032,7 @@ function QuickLogModal({
           {kind === "contraction" ? (
             <>
               <Field label="Duration seconds" keyboardType="numeric" value={amount} onChangeText={setAmount} placeholder="60" />
+              <Field label="Note (optional)" value={note} onChangeText={setNote} placeholder="Add a note…" />
               <ActionButton
                 label="Log contraction"
                 onPress={() =>
@@ -1020,11 +1049,34 @@ function QuickLogModal({
               />
             </>
           ) : null}
-          {kind !== "note" ? <Field label="Note" value={note} onChangeText={setNote} placeholder="Optional" /> : null}
-          <ActionButton label="Cancel" onPress={onClose} tone="light" />
+          <Pressable accessibilityRole="button" onPress={onClose} style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}>
+            <Text style={styles.cancelButtonText}>Cancel</Text>
+          </Pressable>
         </View>
       </View>
     </Modal>
+  );
+}
+
+function AmountStepButton({
+  accessibilityLabel,
+  icon,
+  onPress,
+}: {
+  accessibilityLabel: string;
+  icon: "minus" | "plus";
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      hitSlop={8}
+      onPress={onPress}
+      style={({ pressed }) => [styles.stepperButton, pressed && styles.pressed]}
+    >
+      <MaterialCommunityIcons name={icon} size={22} color={colors.ink} />
+    </Pressable>
   );
 }
 
@@ -1045,6 +1097,22 @@ const eventColor = (event: BabyEvent) => {
   if (event.type === "sleep") return colors.sleep;
   if (event.type === "contraction") return colors.hospital;
   return colors.note;
+};
+
+const eventSoftColor = (event: BabyEvent) => {
+  if (event.type.startsWith("feed")) return colors.feedSoft;
+  if (event.type === "diaper") return colors.diaperSoft;
+  if (event.type === "sleep") return colors.sleepSoft;
+  if (event.type === "contraction") return colors.hospitalSoft;
+  return colors.noteSoft;
+};
+
+const eventIcon = (event: BabyEvent): keyof typeof MaterialCommunityIcons.glyphMap => {
+  if (event.type.startsWith("feed")) return "baby-bottle-outline";
+  if (event.type === "diaper") return "water-outline";
+  if (event.type === "sleep") return "moon-waning-crescent";
+  if (event.type === "contraction") return "timer-outline";
+  return "notebook-outline";
 };
 
 const eventTitle = (event: BabyEvent): string => {
@@ -1086,111 +1154,163 @@ const kindColor = (kind: CareForecastKind) => {
 const kindLabel = (kind: CareForecastKind) => {
   if (kind === "feed") return "Feed";
   if (kind === "sleep") return "Sleep";
-  return "Clean";
+  return "Diaper";
 };
 
 const styles = StyleSheet.create({
   headerShell: {
-    gap: 14,
-  },
-  brandRow: {
-    alignItems: "center",
-    flexDirection: "row",
     gap: 12,
   },
-  avatar: {
+  mastheadRow: {
     alignItems: "center",
-    backgroundColor: colors.ink,
-    borderRadius: 22,
-    height: 56,
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  mastheadTitle: {
+    color: colors.ink,
+    fontFamily: typography.display,
+    fontSize: 29,
+    fontWeight: "500",
+    letterSpacing: 0.2,
+  },
+  householdMark: {
+    alignItems: "center",
+    backgroundColor: colors.paper,
+    borderColor: colors.line,
+    borderRadius: radii.full,
+    borderWidth: 1,
+    height: 42,
     justifyContent: "center",
-    width: 56,
+    width: 42,
   },
-  avatarText: {
-    color: colors.gold,
-    fontSize: 25,
-    fontWeight: "900",
+  householdInitial: {
+    color: colors.ink,
+    fontFamily: typography.display,
+    fontSize: 19,
+    fontWeight: "600",
   },
-  headerCopy: {
+  overviewHero: {
+    alignItems: "center",
+    backgroundColor: colors.paperWarm,
+    borderColor: colors.line,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    minHeight: 146,
+    overflow: "hidden",
+    padding: 14,
+  },
+  heroIllustration: {
+    borderRadius: radii.lg,
+    height: 112,
+    marginLeft: -5,
+    width: 112,
+  },
+  overviewHeroCopy: {
     flex: 1,
+    gap: 5,
+    marginLeft: 10,
+    zIndex: 2,
+  },
+  overviewBabyName: {
+    color: colors.ink,
+    fontFamily: typography.display,
+    fontSize: 31,
+    fontWeight: "500",
+    lineHeight: 35,
+  },
+  overviewStatus: {
+    color: colors.muted,
+    fontFamily: typography.body,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  overviewTagline: {
+    color: colors.ink,
+    fontFamily: typography.display,
+    fontSize: 15,
+    fontStyle: "italic",
+    marginTop: 2,
+  },
+  heroLeaf: {
+    bottom: -5,
+    opacity: 0.28,
+    position: "absolute",
+    right: -5,
+    transform: [{ rotate: "-20deg" }],
+  },
+  nextSleepCard: {
+    alignItems: "center",
+    backgroundColor: colors.paper,
+    borderColor: colors.line,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 11,
+    minHeight: 64,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  nextSleepIcon: {
+    alignItems: "center",
+    borderColor: colors.lineStrong,
+    borderRadius: radii.full,
+    borderWidth: 1,
+    height: 36,
+    justifyContent: "center",
+    width: 36,
+  },
+  nextSleepCopy: {
+    flex: 1,
+    gap: 1,
+  },
+  nextSleepLabel: {
+    color: colors.muted,
+    fontFamily: typography.bodyMedium,
+    fontSize: 12,
+  },
+  nextSleepTime: {
+    color: colors.ink,
+    fontFamily: typography.display,
+    fontSize: 20,
+    fontWeight: "500",
+  },
+  pageHeading: {
+    gap: 3,
+    paddingBottom: 2,
   },
   kicker: {
-    color: colors.feed,
+    color: colors.diaper,
+    fontFamily: typography.bodyMedium,
     fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 1,
+    fontWeight: "700",
+    letterSpacing: 0.9,
     textTransform: "uppercase",
   },
   title: {
     color: colors.ink,
-    fontSize: 35,
-    fontWeight: "900",
-    lineHeight: 40,
+    fontFamily: typography.display,
+    fontSize: 33,
+    fontWeight: "500",
+    lineHeight: 38,
   },
-  statusPill: {
-    alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: colors.paper,
-    borderColor: colors.line,
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 8,
-    maxWidth: "100%",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  statusPillText: {
+  pageStatus: {
     color: colors.muted,
-    flexShrink: 1,
+    fontFamily: typography.body,
     fontSize: 13,
-    fontWeight: "800",
-  },
-  hero: {
-    backgroundColor: colors.ink,
-    borderRadius: radii.xl,
-    minHeight: 188,
-    overflow: "hidden",
-    padding: 20,
-    ...shadow,
-  },
-  heroOrnament: {
-    backgroundColor: "rgba(201,161,94,0.18)",
-    borderRadius: 100,
-    height: 190,
-    position: "absolute",
-    right: -58,
-    top: -64,
-    width: 190,
-  },
-  heroContent: {
-    gap: 8,
-    maxWidth: "86%",
+    lineHeight: 19,
   },
   heroEyebrow: {
     color: colors.gold,
+    fontFamily: typography.bodyMedium,
     fontSize: 12,
-    fontWeight: "900",
+    fontWeight: "700",
     letterSpacing: 1.1,
     textTransform: "uppercase",
   },
-  heroTitle: {
-    color: colors.paper,
-    fontSize: 31,
-    fontWeight: "900",
-    lineHeight: 36,
-  },
-  heroBody: {
-    color: "#DED5C8",
-    fontSize: 15,
-    fontWeight: "700",
-    lineHeight: 22,
-  },
-  heroAside: {
-    color: colors.gold,
-    fontSize: 13,
-    fontWeight: "900",
-    marginTop: 4,
+  quickActionRow: {
+    flexDirection: "row",
+    gap: 8,
   },
   quickGrid: {
     flexDirection: "row",
@@ -1201,26 +1321,28 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: colors.paper,
     borderColor: colors.line,
-    borderRadius: radii.lg,
+    borderRadius: radii.md,
     borderWidth: 1,
-    flexBasis: "47%",
-    flexGrow: 1,
-    gap: 10,
-    minHeight: 112,
+    flex: 1,
+    gap: 7,
+    minHeight: 82,
     justifyContent: "center",
-    padding: 14,
+    paddingHorizontal: 5,
+    paddingVertical: 9,
   },
   actionIcon: {
     alignItems: "center",
-    borderRadius: 999,
-    height: 44,
+    borderRadius: radii.full,
+    height: 38,
     justifyContent: "center",
-    width: 44,
+    width: 38,
   },
   actionLabel: {
     color: colors.ink,
-    fontSize: 15,
-    fontWeight: "900",
+    fontFamily: typography.bodyMedium,
+    fontSize: 11,
+    fontWeight: "600",
+    textAlign: "center",
   },
   pressed: {
     opacity: 0.78,
@@ -1250,12 +1372,14 @@ const styles = StyleSheet.create({
   },
   laborHeroTitle: {
     color: colors.paper,
+    fontFamily: typography.display,
     fontSize: 28,
-    fontWeight: "900",
+    fontWeight: "600",
     lineHeight: 32,
   },
   laborHeroBody: {
     color: "#F1E7DA",
+    fontFamily: typography.body,
     fontSize: 13,
     fontWeight: "700",
     lineHeight: 19,
@@ -1304,8 +1428,9 @@ const styles = StyleSheet.create({
   },
   holdTimer: {
     color: colors.paper,
+    fontFamily: typography.display,
     fontSize: 42,
-    fontWeight: "900",
+    fontWeight: "600",
     lineHeight: 48,
   },
   holdLabel: {
@@ -1325,8 +1450,9 @@ const styles = StyleSheet.create({
   },
   confirmTitle: {
     color: colors.ink,
+    fontFamily: typography.display,
     fontSize: 18,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   confirmActions: {
     gap: 8,
@@ -1345,31 +1471,38 @@ const styles = StyleSheet.create({
     fontWeight: "900",
   },
   metricsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  metricCard: {
     backgroundColor: colors.paper,
     borderColor: colors.line,
-    borderRadius: radii.lg,
+    borderRadius: radii.md,
     borderWidth: 1,
-    flexBasis: "47%",
-    flexGrow: 1,
-    gap: 7,
-    minHeight: 118,
-    padding: 14,
+    flexDirection: "row",
+    paddingHorizontal: 4,
+    paddingVertical: 11,
+  },
+  metricCard: {
+    alignItems: "center",
+    flex: 1,
+    gap: 3,
+    justifyContent: "center",
+    minHeight: 62,
+    paddingHorizontal: 4,
+  },
+  metricCardDivider: {
+    borderRightColor: colors.line,
+    borderRightWidth: 1,
   },
   metricValue: {
     color: colors.ink,
-    fontSize: 27,
-    fontWeight: "900",
+    fontFamily: typography.display,
+    fontSize: 21,
+    fontWeight: "600",
   },
   metricLabel: {
     color: colors.muted,
-    fontSize: 11,
-    fontWeight: "900",
-    letterSpacing: 0.6,
+    fontFamily: typography.bodyMedium,
+    fontSize: 9,
+    fontWeight: "700",
+    letterSpacing: 0.45,
     textTransform: "uppercase",
   },
   duoRow: {
@@ -1387,8 +1520,9 @@ const styles = StyleSheet.create({
   },
   miniValue: {
     color: colors.ink,
+    fontFamily: typography.display,
     fontSize: 24,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   sectionHeader: {
     alignItems: "center",
@@ -1405,40 +1539,51 @@ const styles = StyleSheet.create({
   },
   sectionEyebrow: {
     color: colors.softText,
+    fontFamily: typography.bodyMedium,
     fontSize: 11,
-    fontWeight: "900",
+    fontWeight: "700",
     letterSpacing: 0.8,
     textTransform: "uppercase",
   },
   sectionTitle: {
     color: colors.ink,
+    fontFamily: typography.display,
     fontSize: 20,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   displayLine: {
     color: colors.ink,
+    fontFamily: typography.display,
     fontSize: 40,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   body: {
     color: colors.muted,
+    fontFamily: typography.body,
     fontSize: 15,
-    fontWeight: "600",
+    fontWeight: "400",
     lineHeight: 22,
   },
   eventList: {
-    gap: 12,
+    gap: 0,
   },
   eventRow: {
-    alignItems: "flex-start",
+    alignItems: "center",
     flexDirection: "row",
-    gap: 10,
+    gap: 11,
+    minHeight: 59,
+    paddingVertical: 9,
   },
-  eventDot: {
-    borderRadius: 999,
-    height: 10,
-    marginTop: 7,
-    width: 10,
+  eventRowBorder: {
+    borderTopColor: colors.line,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  eventIcon: {
+    alignItems: "center",
+    borderRadius: radii.full,
+    height: 36,
+    justifyContent: "center",
+    width: 36,
   },
   eventCopy: {
     flex: 1,
@@ -1446,13 +1591,15 @@ const styles = StyleSheet.create({
   },
   eventTitle: {
     color: colors.ink,
+    fontFamily: typography.bodyMedium,
     fontSize: 15,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   eventMeta: {
     color: colors.softText,
+    fontFamily: typography.body,
     fontSize: 13,
-    fontWeight: "700",
+    fontWeight: "400",
   },
   deleteButton: {
     padding: 6,
@@ -1679,15 +1826,122 @@ const styles = StyleSheet.create({
     textDecorationLine: "line-through",
   },
   modalBackdrop: {
-    backgroundColor: "rgba(23,40,32,0.36)",
+    backgroundColor: colors.overlay,
     flex: 1,
     justifyContent: "flex-end",
   },
   modalCard: {
-    backgroundColor: colors.background,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    gap: 12,
-    padding: 16,
+    backgroundColor: colors.surfaceRaised,
+    borderTopLeftRadius: radii.xl,
+    borderTopRightRadius: radii.xl,
+    gap: 14,
+    paddingHorizontal: 18,
+    paddingTop: 9,
+  },
+  sheetHandle: {
+    alignSelf: "center",
+    backgroundColor: colors.lineStrong,
+    borderRadius: radii.full,
+    height: 4,
+    marginBottom: 4,
+    width: 42,
+  },
+  sheetHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 2,
+  },
+  sheetTitleCopy: {
+    gap: 1,
+  },
+  sheetEyebrow: {
+    color: colors.softText,
+    fontFamily: typography.bodyMedium,
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.9,
+    textTransform: "uppercase",
+  },
+  sheetTitle: {
+    color: colors.ink,
+    fontFamily: typography.display,
+    fontSize: 29,
+    fontWeight: "500",
+    lineHeight: 34,
+  },
+  sheetIcon: {
+    alignItems: "center",
+    backgroundColor: colors.paperWarm,
+    borderRadius: radii.full,
+    height: 44,
+    justifyContent: "center",
+    width: 44,
+  },
+  stepperLabel: {
+    color: colors.muted,
+    fontFamily: typography.bodyMedium,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  feedStepper: {
+    alignItems: "center",
+    backgroundColor: colors.paperWarm,
+    borderColor: colors.line,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 9,
+    minHeight: 88,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+  },
+  stepperKindIcon: {
+    alignItems: "center",
+    borderRadius: radii.full,
+    height: 50,
+    justifyContent: "center",
+    width: 50,
+  },
+  stepperButton: {
+    alignItems: "center",
+    backgroundColor: colors.paper,
+    borderColor: colors.lineStrong,
+    borderRadius: radii.full,
+    borderWidth: 1,
+    height: 42,
+    justifyContent: "center",
+    width: 42,
+  },
+  amountReadout: {
+    alignItems: "baseline",
+    flex: 1,
+    flexDirection: "row",
+    gap: 5,
+    justifyContent: "center",
+  },
+  amountValue: {
+    color: colors.ink,
+    fontFamily: typography.display,
+    fontSize: 38,
+    fontWeight: "500",
+    lineHeight: 43,
+  },
+  amountUnit: {
+    color: colors.muted,
+    fontFamily: typography.bodyMedium,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  cancelButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 44,
+  },
+  cancelButtonText: {
+    color: colors.ink,
+    fontFamily: typography.bodyMedium,
+    fontSize: 15,
+    fontWeight: "600",
   },
 });

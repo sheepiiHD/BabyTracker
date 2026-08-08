@@ -163,8 +163,6 @@ export const joinHouseholdWithCode = async (db: Firestore, user: User, rawCode: 
     const householdId = inviteSnapshot.data().householdId as string | undefined;
     if (!householdId) throw new Error("That invite code is missing a household.");
     const householdRef = doc(db, "households", householdId);
-    const householdSnapshot = await transaction.get(householdRef);
-    if (!householdSnapshot.exists()) throw new Error("That household no longer exists.");
 
     transaction.update(householdRef, {
       memberIds: arrayUnion(user.uid),

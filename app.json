@@ -10,19 +10,27 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#F7F2EA"
+      "backgroundColor": "#F7F4ED"
     },
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "edgeToEdgeEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#FFF8EC"
+        "backgroundColor": "#F7F4ED"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.sheepii.babyconsole"
+    },
+    "androidStatusBar": {
+      "backgroundColor": "#F7F4ED",
+      "barStyle": "dark-content",
+      "translucent": false
     },
     "plugins": [
       "expo-notifications"
